@@ -44,6 +44,7 @@ function render(){
   <div class="row"><input id="date" type="date" value="${today}" aria-label="Date"><input id="time" type="time" aria-label="Time"></div>
   <div class="row"><select id="early" aria-label="Alert"><option value="0">Alert on time</option><option value="10">10 min before</option><option value="60">1 hour before</option><option value="1440">1 day before</option></select><select id="rep" aria-label="Repeat"><option value="">Once</option><option value="DAILY">Every day</option><option value="WEEKLY">Every week</option></select></div>
   <div class="row"><button class="go" data-a="add">Add reminder</button></div><p role="status">${msg}</p>`;
+  if(can)h+=Notification.permission==='granted'?'<p><small>Notifications are allowed. They work while the app is running.</small></p>':'<div class="row"><button data-a="notify">Allow notifications</button></div>';
   if(late.length)h+='<h2>Overdue</h2>'+late.map(r=>card(r,r.when.slice(0,10))).join('');
   h+='<h2>Today</h2>'+(list(today).map(r=>card(r,today)).join('')||'<p>Nothing left for today.</p>');
  }else{
@@ -70,6 +71,7 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;const{a,id,k,tab:t}=b.dataset,r=items.find(x=>x.id===id);
  if(t){tab=t;msg='';sel=iso(new Date());return render()}
  if(a==='send')return send(r,k);
+ if(a==='notify')return Notification.requestPermission().then(p=>{msg=p==='granted'?'Notifications allowed.':'Not allowed. Turn notifications on in your phone settings.';if(p==='granted')ping('Reminder',{body:'Notifications are on.'});render()});
  if(a==='day'){sel=k;msg=''}
  if(a==='done'){(r.done??=[]).push(k);save()}
  if(a==='del'){if(!confirmed(b))return;items=items.filter(x=>x!==r);save()}
@@ -79,7 +81,16 @@ document.addEventListener('click',e=>{
  render();
 });
 function confirmed(b){if(b.dataset.sure)return true;b.dataset.sure=1;b.textContent='Tap again';return false}
-sel=iso(new Date());render();
+const can='Notification'in window&&'serviceWorker'in navigator&&!window.claude;
+const ping=(title,o)=>navigator.serviceWorker.ready.then(w=>w.showNotification(title,{icon:'icon-180.png',vibrate:[200,100,200],...o}));
+function tick(){
+ if(!can||Notification.permission!=='granted')return;
+ const now=Date.now();
+ for(let i=0;i<2;i++){const d=new Date();d.setDate(d.getDate()+i);const k=iso(d);
+  for(const r of list(k)){const due=new Date(k+'T'+r.when.slice(11)).getTime()-r.early*60000;
+   if(now>=due&&now-due<3600000&&!r.sent?.includes(k)){(r.sent??=[]).push(k);save();ping(r.what,{body:'At '+r.when.slice(11),tag:r.id+k})}}}
+}
+sel=iso(new Date());render();tick();setInterval(tick,20000);document.addEventListener('visibilitychange',tick);
 if(window.claude)window.claude.use('downloads').then(d=>dl=d);
 else if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
