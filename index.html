@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reminder</title>
+<meta name="claude:search" content="A simple reminder app with a bottom bar. Add reminders and tick off today’s on Home, or tap a day in Week to see what’s coming.">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef0f3;--card:#fff;--ink:#17202e;--mute:#5d6777;--line:#d5d9e0;--go:#1f4fd1;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#151a22;--card:#1f2632;--ink:#eef1f6;--mute:#9aa5b6;--line:#333d4d;--go:#7fa2ff;--on:#0e1420}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#151a22;--card:#1f2632;--ink:#eef1f6;--mute:#9aa5b6;--line:#333d4d;--go:#7fa2ff;--on:#0e1420}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.35 'Barlow Semi Condensed',system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:16px 16px 96px}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-width:0}
+button{cursor:pointer}:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+.go{background:var(--go);border-color:var(--go);color:var(--on);font-weight:700}
+.row{display:flex;gap:8px;margin:8px 0}.row>*{flex:1}
+h1{font-size:28px;margin:0 0 12px}h2{font-size:21px;margin:20px 0 8px}
+.item{background:var(--card);border-left:8px solid var(--go);border-radius:4px;padding:10px 12px;margin:8px 0;overflow-wrap:anywhere}
+.item small{display:block;color:var(--mute)}.item .row{margin:8px 0 0}.item button{font-size:15px;padding:6px}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.week button{padding:8px 0;text-align:center}.week small{display:block;font-size:13px}.week .sel{background:var(--go);color:var(--on)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;border:0;border-radius:0;padding:16px;border-top:4px solid transparent}nav [aria-current=page]{border-top-color:var(--go);color:var(--go);font-weight:700}
+</style></head><body><main id="app"></main>
+<nav><button data-tab="home">Home</button><button data-tab="week">Week</button></nav>
+<script>
+const app=document.getElementById('app');
+let items=[];try{items=JSON.parse(localStorage.getItem('reminders'))||[]}catch(e){}
+let tab='home',sel,msg='',dl=null;
+const pad=n=>String(n).padStart(2,'0');
+const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const at=k=>new Date(k+'T12:00');
+const save=()=>{try{localStorage.setItem('reminders',JSON.stringify(items))}catch(e){msg='This browser can’t save your list.'}};
+const on=(r,k)=>{const s=r.when.slice(0,10);if(r.done?.includes(k)||k<s)return false;return k===s||r.rep==='DAILY'||(r.rep==='WEEKLY'&&at(k).getDay()===at(s).getDay())};
+const list=k=>items.filter(r=>on(r,k)).sort((a,b)=>a.when.slice(11).localeCompare(b.when.slice(11)));
+const card=(r,k)=>`<div class="item"><b>${esc(r.when.slice(11))}</b> ${esc(r.what)}<small>${k<iso(new Date())?'From '+at(k).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}):r.rep?(r.rep==='DAILY'?'Every day':'Every week'):'Once'}</small><div class="row"><button data-a="done" data-id="${r.id}" data-k="${k}">Done</button><button data-a="send" data-id="${r.id}" data-k="${k}">To phone</button><button data-a="del" data-id="${r.id}">${r.rep?'Delete series':'Delete'}</button></div></div>`;
+function render(){
+ const now=new Date(),today=iso(now);let h='';
+ if(tab==='home'){
+  const late=items.filter(r=>!r.rep&&r.when.slice(0,10)<today&&!r.done?.length);
+  h=`<h1>Reminder</h1><input id="what" style="width:100%" placeholder="What’s coming up?" aria-label="What’s coming up?">
+  <div class="row"><input id="date" type="date" value="${today}" aria-label="Date"><input id="time" type="time" aria-label="Time"></div>
+  <div class="row"><select id="early" aria-label="Alert"><option value="0">Alert on time</option><option value="10">10 min before</option><option value="60">1 hour before</option><option value="1440">1 day before</option></select><select id="rep" aria-label="Repeat"><option value="">Once</option><option value="DAILY">Every day</option><option value="WEEKLY">Every week</option></select></div>
+  <div class="row"><button class="go" data-a="add">Add reminder</button></div><p role="status">${msg}</p>`;
+  if(late.length)h+='<h2>Overdue</h2>'+late.map(r=>card(r,r.when.slice(0,10))).join('');
+  h+='<h2>Today</h2>'+(list(today).map(r=>card(r,today)).join('')||'<p>Nothing left for today.</p>');
+ }else{
+  h='<h1>This week</h1><div class="week">';
+  const mon=at(today);mon.setDate(mon.getDate()-mon.getDay());
+  for(let i=0;i<7;i++){const d=new Date(mon);d.setDate(d.getDate()+i);const k=iso(d),n=list(k).length;
+   h+=`<button data-a="day" data-k="${k}" class="${k===sel?'sel':''}" aria-pressed="${k===sel}" aria-label="${d.toDateString()}, ${n} reminders"><small>${d.toLocaleDateString(undefined,{weekday:'short'})}</small><b>${d.getDate()}</b><small>${n||'–'}</small></button>`}
+  h+=`</div><p role="status">${msg}</p><h2>${at(sel).toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}</h2>`+(list(sel).map(r=>card(r,sel)).join('')||'<p>No active reminders.</p>');
+ }
+ app.innerHTML=h;
+ for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false');
+}
+async function send(r,k){
+ const local=k.replace(/-/g,'')+'T'+r.when.slice(11).replace(':','')+'00';
+ const data=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Reminder//EN','BEGIN:VEVENT','UID:'+r.id+'@reminder','DTSTAMP:'+new Date().toISOString().replace(/[-:]|\.\d{3}/g,''),'DTSTART:'+local,'DURATION:PT15M','SUMMARY:'+r.what.replace(/[\\;,]/g,'\\$&'),...(r.rep?['RRULE:FREQ='+r.rep]:[]),'BEGIN:VALARM','ACTION:AUDIO','TRIGGER:-PT'+r.early+'M','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+ try{
+  if(dl)await dl.save({filename:'reminder.ics',data});
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/calendar'}));a.download='reminder.ics';a.click()}
+  msg='Open the file and add it to your calendar.';
+ }catch(e){msg='The file wasn’t saved. Try again.'}
+ render();
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;const{a,id,k,tab:t}=b.dataset,r=items.find(x=>x.id===id);
+ if(t){tab=t;msg='';sel=iso(new Date());return render()}
+ if(a==='send')return send(r,k);
+ if(a==='day'){sel=k;msg=''}
+ if(a==='done'){(r.done??=[]).push(k);save()}
+ if(a==='del'){if(!confirmed(b))return;items=items.filter(x=>x!==r);save()}
+ if(a==='add'){const v=n=>document.getElementById(n).value,what=v('what').trim();
+  if(!what||!v('date')||!v('time')){const p=app.querySelector('[role=status]');p.textContent='Enter a name, date and time.';return}
+  items.push({id:Date.now().toString(36),what,when:v('date')+'T'+v('time'),early:+v('early'),rep:v('rep')});msg='Added.';save()}
+ render();
+});
+function confirmed(b){if(b.dataset.sure)return true;b.dataset.sure=1;b.textContent='Tap again';return false}
+sel=iso(new Date());render();
+if(window.claude)window.claude.use('downloads').then(d=>dl=d);
+else if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
