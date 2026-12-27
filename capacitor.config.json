@@ -1,0 +1,6 @@
+{
+  "appId": "com.alonsh.reminder",
+  "appName": "Reminder",
+  "webDir": "www",
+  "plugins": { "LocalNotifications": { "smallIcon": "ic_stat_reminder", "iconColor": "#1F4FD1" } }
+}

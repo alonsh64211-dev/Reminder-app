@@ -1,0 +1,17 @@
+{
+  "name": "reminder-app",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node -e \"const f=require('fs');f.rmSync('www',{recursive:true,force:true});f.mkdirSync('www');for(const x of ['index.html','manifest.webmanifest','icon-180.png','icon-512.png'])f.copyFileSync(x,'www/'+x)\"",
+    "sync": "npm run build && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.7.2",
+    "@capacitor/core": "8.7.2",
+    "@capacitor/local-notifications": "8.3.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.2"
+  }
+}

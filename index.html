@@ -4,7 +4,7 @@
 <title>Reminder</title>
 <meta name="claude:search" content="A simple reminder app with a bottom bar. Add reminders and tick off today’s on Home, or tap a day in Week to see what’s coming.">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{color-scheme:light;--bg:#eef0f3;--card:#fff;--ink:#17202e;--mute:#5d6777;--line:#d5d9e0;--go:#1f4fd1;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#151a22;--card:#1f2632;--ink:#eef1f6;--mute:#9aa5b6;--line:#333d4d;--go:#7fa2ff;--on:#0e1420}}
@@ -26,6 +26,8 @@ nav button{flex:1;border:0;border-radius:0;padding:16px;border-top:4px solid tra
 <nav><button data-tab="home">Home</button><button data-tab="week">Week</button></nav>
 <script>
 const app=document.getElementById('app');
+// Set only inside the installed Android app, where the phone itself keeps the alarms.
+const phone=window.Capacitor?.isNativePlatform?.()?window.Capacitor.Plugins.LocalNotifications:null;
 let items=[];try{items=JSON.parse(localStorage.getItem('reminders'))||[]}catch(e){}
 let tab='home',sel,msg='',dl=null;
 const pad=n=>String(n).padStart(2,'0');
@@ -35,7 +37,7 @@ const at=k=>new Date(k+'T12:00');
 const save=()=>{try{localStorage.setItem('reminders',JSON.stringify(items))}catch(e){msg='This browser can’t save your list.'}};
 const on=(r,k)=>{const s=r.when.slice(0,10);if(r.done?.includes(k)||k<s)return false;return k===s||r.rep==='DAILY'||(r.rep==='WEEKLY'&&at(k).getDay()===at(s).getDay())};
 const list=k=>items.filter(r=>on(r,k)).sort((a,b)=>a.when.slice(11).localeCompare(b.when.slice(11)));
-const card=(r,k)=>`<div class="item"><b>${esc(r.when.slice(11))}</b> ${esc(r.what)}<small>${k<iso(new Date())?'From '+at(k).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}):r.rep?(r.rep==='DAILY'?'Every day':'Every week'):'Once'}</small><div class="row"><button data-a="done" data-id="${r.id}" data-k="${k}">Done</button><button data-a="send" data-id="${r.id}" data-k="${k}">To phone</button><button data-a="del" data-id="${r.id}">${r.rep?'Delete series':'Delete'}</button></div></div>`;
+const card=(r,k)=>`<div class="item"><b>${esc(r.when.slice(11))}</b> ${esc(r.what)}<small>${k<iso(new Date())?'From '+at(k).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}):r.rep?(r.rep==='DAILY'?'Every day':'Every week'):'Once'}</small><div class="row"><button data-a="done" data-id="${r.id}" data-k="${k}">Done</button>${phone?'':`<button data-a="send" data-id="${r.id}" data-k="${k}">To phone</button>`}<button data-a="del" data-id="${r.id}">${r.rep?'Delete series':'Delete'}</button></div></div>`;
 function render(){
  const now=new Date(),today=iso(now);let h='';
  if(tab==='home'){
@@ -44,6 +46,7 @@ function render(){
   <div class="row"><input id="date" type="date" value="${today}" aria-label="Date"><input id="time" type="time" aria-label="Time"></div>
   <div class="row"><select id="early" aria-label="Alert"><option value="0">Alert on time</option><option value="10">10 min before</option><option value="60">1 hour before</option><option value="1440">1 day before</option></select><select id="rep" aria-label="Repeat"><option value="">Once</option><option value="DAILY">Every day</option><option value="WEEKLY">Every week</option></select></div>
   <div class="row"><button class="go" data-a="add">Add reminder</button></div><p role="status">${msg}</p>`;
+  if(phone)h+='<div id="alerts"></div>';
   if(can)h+=Notification.permission==='granted'?'<p><small>Notifications are allowed. They work while the app is running.</small></p>':'<div class="row"><button data-a="notify">Allow notifications</button></div>';
   if(late.length)h+='<h2>Overdue</h2>'+late.map(r=>card(r,r.when.slice(0,10))).join('');
   h+='<h2>Today</h2>'+(list(today).map(r=>card(r,today)).join('')||'<p>Nothing left for today.</p>');
@@ -54,7 +57,7 @@ function render(){
    h+=`<button data-a="day" data-k="${k}" class="${k===sel?'sel':''}" aria-pressed="${k===sel}" aria-label="${d.toDateString()}, ${n} reminders"><small>${d.toLocaleDateString(undefined,{weekday:'short'})}</small><b>${d.getDate()}</b><small>${n||'–'}</small></button>`}
   h+=`</div><p role="status">${msg}</p><h2>${at(sel).toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}</h2>`+(list(sel).map(r=>card(r,sel)).join('')||'<p>No active reminders.</p>');
  }
- app.innerHTML=h;
+ app.innerHTML=h;paint();
  for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false');
 }
 async function send(r,k){
@@ -71,26 +74,90 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;const{a,id,k,tab:t}=b.dataset,r=items.find(x=>x.id===id);
  if(t){tab=t;msg='';sel=iso(new Date());return render()}
  if(a==='send')return send(r,k);
+ if(a==='allow')return allow();
+ if(a==='test')return test();
  if(a==='notify')return Notification.requestPermission().then(p=>{msg=p==='granted'?'Notifications allowed.':'Not allowed. Turn notifications on in your phone settings.';if(p==='granted')ping('Reminder',{body:'Notifications are on.'});render()});
  if(a==='day'){sel=k;msg=''}
  if(a==='done'){(r.done??=[]).push(k);save()}
  if(a==='del'){if(!confirmed(b))return;items=items.filter(x=>x!==r);save()}
  if(a==='add'){const v=n=>document.getElementById(n).value,what=v('what').trim();
   if(!what||!v('date')||!v('time')){const p=app.querySelector('[role=status]');p.textContent='Enter a name, date and time.';return}
-  items.push({id:Date.now().toString(36),what,when:v('date')+'T'+v('time'),early:+v('early'),rep:v('rep')});msg='Added.';save()}
- render();
+  const r={id:Date.now().toString(36),what,when:v('date')+'T'+v('time'),early:+v('early'),rep:v('rep')},k=r.when.slice(0,10),now=Date.now();
+  msg='Added.';
+  if(eventAt(r,k)<=now){if(!r.rep)msg='Added, but that time has already passed.'}
+  else if(dueAt(r,k)<=now){r.onTime=k;msg='Added. It’s too late for the early alert, so you’ll be alerted on time.'}
+  items.push(r);save();if(phone&&perm!=='granted')allow()}
+ render();if(phone)sync();
 });
 function confirmed(b){if(b.dataset.sure)return true;b.dataset.sure=1;b.textContent='Tap again';return false}
-const can='Notification'in window&&'serviceWorker'in navigator&&!window.claude;
+const can='Notification'in window&&'serviceWorker'in navigator&&!window.claude&&!phone;
+// When the event happens, when its alert is due, and what the alert says.
+const eventAt=(r,k)=>new Date(k+'T'+r.when.slice(11)).getTime();
+const dueAt=(r,k)=>eventAt(r,k)-(r.onTime===k?0:r.early*60000);
+const text=(r,k)=>(r.early===1440&&r.onTime!==k?'Tomorrow at ':'At ')+r.when.slice(11);
 const ping=(title,o)=>navigator.serviceWorker.ready.then(w=>w.showNotification(title,{icon:'icon-180.png',vibrate:[200,100,200],...o}));
 function tick(){
  if(!can||Notification.permission!=='granted')return;
  const now=Date.now();
  for(let i=0;i<2;i++){const d=new Date();d.setDate(d.getDate()+i);const k=iso(d);
-  for(const r of list(k)){const due=new Date(k+'T'+r.when.slice(11)).getTime()-r.early*60000;
-   if(now>=due&&now-due<3600000&&!r.sent?.includes(k)){(r.sent??=[]).push(k);save();ping(r.what,{body:'At '+r.when.slice(11),tag:r.id+k})}}}
+  for(const r of list(k)){const due=dueAt(r,k);
+   if(now>=due&&now-due<3600000&&!r.sent?.includes(k)){(r.sent??=[]).push(k);save();ping(r.what,{body:text(r,k),tag:r.id+k})}}}
 }
-sel=iso(new Date());render();tick();setInterval(tick,20000);document.addEventListener('visibilitychange',tick);
+
+// ---- Installed Android app: hand every coming alert to the phone's own alarm clock ----
+const CH='reminders',TEST=1,AHEAD=60,MAX=300; // up to 60 repeats per reminder, 300 alarms in all (Android allows 500)
+let perm='prompt',next=0,fail='',queue=Promise.resolve();
+const hash=s=>{let h=7;for(const c of s)h=Math.imul(h,31)+c.codePointAt(0)|0;return(h&0x7fffffff)||2};
+function coming(){
+ const now=Date.now(),once=[],often=[];
+ for(const r of items){
+  const d=at(r.when.slice(0,10)),step=r.rep==='WEEKLY'?7:1,t=at(iso(new Date()));
+  if(r.rep&&d<t)d.setDate(d.getDate()+Math.floor(Math.round((t-d)/864e5)/step)*step);
+  for(let i=0;i<(r.rep?AHEAD:1);i++,d.setDate(d.getDate()+step)){
+   const k=iso(d),due=dueAt(r,k);if(due<=now||!on(r,k))continue;
+   (r.rep?often:once).push({id:hash([r.id,k,due,r.what].join('|')),title:r.what,body:text(r,k),channelId:CH,extra:{due,r:r.id,k},schedule:{at:new Date(due).toISOString(),allowWhileIdle:true}});
+  }}
+ return[...once,...often.sort((a,b)=>a.extra.due-b.extra.due)].slice(0,MAX);
+}
+// all=true re-registers everything, in case the phone dropped the alarms (for example after "Force stop").
+const sync=all=>queue=queue.then(async()=>{
+ try{
+  perm=(await phone.checkPermissions()).display;
+  const want=coming(),ids=new Set(want.map(n=>n.id)),now=Date.now();
+  const have=(await phone.getPending()).notifications,known=new Set(have.map(n=>n.id)),drop=[],clear=[];
+  for(const{id,extra:x}of have){
+   if(ids.has(id))continue;
+   if(!x||x.due>now){if(id!==TEST)drop.push({id})}
+   else{const r=items.find(i=>i.id===x.r);if(!r||r.done?.includes(x.k)||now-x.due>864e5)clear.push(id)}
+  }
+  if(drop.length)await phone.cancel({notifications:drop});
+  if(clear.length)await phone.removeDeliveredNotificationsById({ids:clear});
+  if(perm==='granted'){const add=all?want:want.filter(n=>!known.has(n.id));if(add.length)await phone.schedule({notifications:add})}
+  next=want.reduce((m,n)=>Math.min(m,n.extra.due),Infinity);fail='';
+ }catch(e){fail=e?.message||String(e)}
+ paint();
+});
+function paint(){
+ const el=document.getElementById('alerts');if(!el)return;
+ el.innerHTML=fail?`<p role="alert">Alerts couldn’t be scheduled: ${esc(fail)}</p>`:perm==='granted'
+  ?`<p><small>Alerts are on, even when the app is closed.${isFinite(next)&&next?' Next: '+esc(new Date(next).toLocaleString(undefined,{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))+'.':''}</small></p><div class="row"><button data-a="test">Test alert</button></div>`
+  :'<div class="row"><button class="go" data-a="allow">Allow notifications</button></div>';
+}
+const say=t=>{msg=t;const p=app.querySelector('[role=status]');if(p)p.textContent=t};
+async function allow(){
+ perm=(await phone.requestPermissions()).display;
+ if(perm!=='granted')say('Notifications are off. Turn them on for Reminder in your phone settings.');
+ sync(true);
+}
+async function test(){
+ try{const due=Date.now()+10000;await phone.schedule({notifications:[{id:TEST,title:'Reminder',body:'It works. Alerts arrive with the app closed.',channelId:CH,extra:{due},schedule:{at:new Date(due).toISOString(),allowWhileIdle:true}}]});
+  say('Close the app now. The alert comes in 10 seconds.')}catch(e){say('The test failed: '+(e?.message||e))}
+}
+sel=iso(new Date());render();
+if(phone){
+ phone.createChannel({id:CH,name:'Reminders',importance:4,visibility:1,vibration:true}).catch(()=>{}).then(()=>sync(true));
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+}else{tick();setInterval(tick,20000);document.addEventListener('visibilitychange',tick)}
 if(window.claude)window.claude.use('downloads').then(d=>dl=d);
-else if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+else if(!phone&&'serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
