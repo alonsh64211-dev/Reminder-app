@@ -50,6 +50,8 @@ function render(){
   if(can)h+=Notification.permission==='granted'?'<p><small>Notifications are allowed. They work while the app is running.</small></p>':'<div class="row"><button data-a="notify">Allow notifications</button></div>';
   if(late.length)h+='<h2>Overdue</h2>'+late.map(r=>card(r,r.when.slice(0,10))).join('');
   h+='<h2>Today</h2>'+(list(today).map(r=>card(r,today)).join('')||'<p>Nothing left for today.</p>');
+ }else if(tab==='settings'){
+  h=`<h1>Settings</h1><h2>Alerts</h2><div id="alerts"></div><p role="status">${msg}</p>`;
  }else{
   h='<h1>This week</h1><div class="week">';
   const mon=at(today);mon.setDate(mon.getDate()-mon.getDay());
@@ -106,7 +108,7 @@ function tick(){
 
 // ---- Installed Android app: hand every coming alert to the phone's own alarm clock ----
 const CH='reminders',TEST=1,AHEAD=60,MAX=300; // up to 60 repeats per reminder, 300 alarms in all (Android allows 500)
-let perm='prompt',next=0,fail='',queue=Promise.resolve();
+let perm='',next=0,fail='',queue=Promise.resolve();
 const hash=s=>{let h=7;for(const c of s)h=Math.imul(h,31)+c.codePointAt(0)|0;return(h&0x7fffffff)||2};
 function coming(){
  const now=Date.now(),once=[],often=[];
@@ -137,9 +139,10 @@ const sync=all=>queue=queue.then(async()=>{
  }catch(e){fail=e?.message||String(e)}
  paint();
 });
+// Home shows this only when something needs attention; the status and test button live in Settings.
 function paint(){
  const el=document.getElementById('alerts');if(!el)return;
- el.innerHTML=fail?`<p role="alert">Alerts couldn’t be scheduled: ${esc(fail)}</p>`:perm==='granted'
+ el.innerHTML=!perm&&!fail||tab==='home'&&perm==='granted'&&!fail?'':fail?`<p role="alert">Alerts couldn’t be scheduled: ${esc(fail)}</p>`:perm==='granted'
   ?`<p><small>Alerts are on, even when the app is closed.${isFinite(next)&&next?' Next: '+esc(new Date(next).toLocaleString(undefined,{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))+'.':''}</small></p><div class="row"><button data-a="test">Test alert</button></div>`
   :'<div class="row"><button class="go" data-a="allow">Allow notifications</button></div>';
 }
@@ -153,6 +156,7 @@ async function test(){
  try{const due=Date.now()+10000;await phone.schedule({notifications:[{id:TEST,title:'Reminder',body:'It works. Alerts arrive with the app closed.',channelId:CH,extra:{due},schedule:{at:new Date(due).toISOString(),allowWhileIdle:true}}]});
   say('Close the app now. The alert comes in 10 seconds.')}catch(e){say('The test failed: '+(e?.message||e))}
 }
+if(phone)document.querySelector('nav').insertAdjacentHTML('beforeend','<button data-tab="settings">Settings</button>');
 sel=iso(new Date());render();
 if(phone){
  phone.createChannel({id:CH,name:'Reminders',importance:4,visibility:1,vibration:true}).catch(()=>{}).then(()=>sync(true));
